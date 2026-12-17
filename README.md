@@ -7,7 +7,7 @@ Pajee Teams is an unofficial desktop wrapper for Microsoft Teams. It opens the T
 Use a graphical user session with PipeWire, its PulseAudio compatibility service, and a desktop portal backend for your desktop environment. On KDE Plasma the backend package is `xdg-desktop-portal-kde`. Install the build and runtime dependencies on an up-to-date system:
 
 ```sh
-sudo pacman -Syu --needed base-devel git cmake qt6-webengine qt6-webchannel qt6-multimedia-ffmpeg opencv python-pyqt6 python-numpy python-dbus python-gobject python-gstreamer ffmpeg desktop-file-utils pipewire pipewire-audio pipewire-pulse libpulse xdg-desktop-portal gst-plugin-pipewire gst-plugins-base gst-plugins-good
+sudo pacman -Syu --needed base-devel git cmake qt6-webengine qt6-webchannel qt6-multimedia-ffmpeg opencv python-pyqt6 python-numpy python-dbus python-gobject gst-python ffmpeg desktop-file-utils pipewire pipewire-audio pipewire-pulse libpulse xdg-desktop-portal gst-plugin-pipewire gst-plugins-base gst-plugins-good
 git clone https://github.com/sjain92/pajee-teams.git
 cd pajee-teams
 ./install.sh
