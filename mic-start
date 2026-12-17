@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+base="$HOME/.local/share/pajee-teams"
+config="$base/microphone.conf"
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/pajee-teams/automatic-gain" ]; then
+    config="$base/microphone-gain.conf"
+fi
+exec /usr/bin/pipewire -c "$config"

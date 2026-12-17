@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Launch the Pajee Teams desktop app or its browser fallback."""
+import argparse
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit, urlunsplit
+
+HOME_URL = "https://teams.cloud.microsoft/"
+HOSTS = {"teams.microsoft.com", "teams.cloud.microsoft", "teams.live.com"}
+BROWSERS = ("microsoft-edge-stable", "google-chrome-stable", "google-chrome", "brave")
+UNIT = "pajee-teams-microphone.service"
+MIC = "pajee_teams_microphone"
+
+
+def teams_url(raw):
+    if raw is None:
+        return HOME_URL
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in raw) or "\\" in raw:
+        raise ValueError("Invalid character in the Teams link.")
+    parts = urlsplit(raw)
+    if parts.scheme in {"msteams", "web+msteams"} and not parts.netloc and parts.path.startswith(("/l/", "/meet/")):
+        parts = parts._replace(netloc="teams.cloud.microsoft")
+    host = parts.netloc.lower()
+    if parts.scheme not in {"https", "msteams", "web+msteams"} or host not in HOSTS:
+        raise ValueError("Open an HTTPS or msteams link to a Microsoft Teams host.")
+    return urlunsplit(("https", host, parts.path or "/", parts.query, parts.fragment))
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, text=True, timeout=6)
+
+
+def microphone_ready():
+    sources = run("pactl", "list", "short", "sources")
+    return any(line.split("\t")[1:2] == [MIC] for line in sources.stdout.splitlines())
+
+
+def start_microphone():
+    result = run("systemctl", "--user", "start", UNIT)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Could not start the microphone.")
+    for _ in range(20):
+        if microphone_ready():
+            return
+        time.sleep(0.1)
+    raise RuntimeError("PipeWire did not publish the Pajee Teams microphone.")
+
+
+def report(message):
+    print(message, file=sys.stderr)
+    if not sys.stderr.isatty() and shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "Pajee Teams", message])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("link", nargs="?")
+    parser.add_argument("--account", default="primary", help="local account profile name")
+    parser.add_argument("--browser", choices=BROWSERS, help="select browser and its work profile")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--studio", action="store_true", help="open local media studio")
+    actions.add_argument("--mic-off", action="store_true", help="stop just the virtual microphone")
+    actions.add_argument("--doctor", action="store_true", help="check browser and local session")
+    actions.add_argument("--browser-window", action="store_true", help="open the isolated browser fallback")
+    actions.add_argument("--sign-in", action="store_true",
+                         help="open Teams with browser controls in the same work profile")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.account):
+        raise ValueError("Invalid local account name.")
+    if args.mic_off:
+        return run("systemctl", "--user", "stop", UNIT).returncode
+    url = teams_url(args.link)
+    browser = next((name for name in ([args.browser] if args.browser else BROWSERS)
+                    if shutil.which(name)), None)
+    desktop = Path.home() / ".local/share/pajee-teams/pajee-teams-desktop"
+    if args.doctor:
+        print("Desktop app:", "installed" if os.access(desktop, os.X_OK) else "missing")
+        print("Fallback browser:", browser or "missing")
+        print("Audio server:", "connected" if run("pactl", "info").returncode == 0 else "unavailable")
+        print("Virtual microphone:", "available" if microphone_ready() else "off")
+        print("Desktop portal:", run("systemctl", "--user", "is-active", "xdg-desktop-portal").stdout.strip())
+        return int(not os.access(desktop, os.X_OK))
+    use_browser = args.browser_window or args.browser is not None or args.sign_in
+    try:
+        start_microphone()
+        if use_browser:
+            os.environ["PULSE_SOURCE"] = MIC
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        report(f"Pajee microphone unavailable. {exc}")
+    if args.studio:
+        os.execl("/usr/bin/python3", "python3", str(desktop.parent / "studio/studio.py"))
+    if not use_browser:
+        os.execl(desktop, str(desktop), url, args.account)
+    if not browser:
+        raise RuntimeError("Install Chrome or Edge, or select an installed Brave browser.")
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    profile = config_home / "pajee-teams" / browser.removesuffix("-stable")
+    if args.account != "primary":
+        profile = config_home / "pajee-teams" / "accounts" / args.account / browser.removesuffix("-stable")
+    profile.mkdir(parents=True, mode=0o700, exist_ok=True)
+    command = [browser, f"--user-data-dir={profile}", "--no-first-run",
+               "--no-default-browser-check", "--class=PajeeTeams"]
+    command.extend(["--new-window", url] if args.sign_in else [f"--app={url}"])
+    os.execvp(browser, command)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        report(str(error))
+        sys.exit(1)

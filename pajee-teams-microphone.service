@@ -1,0 +1,9 @@
+[Unit]
+Description=Pajee Teams noise-suppressed microphone
+After=pipewire.service wireplumber.service
+PartOf=graphical-session.target
+
+[Service]
+ExecStart="%h/.local/share/pajee-teams/mic-start"
+Restart=on-failure
+RestartSec=2
